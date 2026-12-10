@@ -182,7 +182,7 @@ td i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:
     <p><span id="netb">Connecting…</span> <span class="code" id="lobCode"></span></p>
     <label class="f" for="shareUrl">Send this link to up to three friends</label>
     <div class="share"><input class="inp" id="shareUrl" readonly><button class="ghost" id="bCopy">Copy</button></div>
-    <p class="note">Friends need access to this page and to be signed in to Claude. They can also type the code on the start screen.</p>
+    <p class="note" id="shareNote"></p>
     <h2>Drivers</h2>
     <div class="lanes" id="lobLanes"></div>
     <div id="pickLobby"></div>
@@ -210,6 +210,7 @@ td i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -219,7 +220,7 @@ const LANES=[-5.25,-1.75,1.75,5.25];
 const COLORS=['#ff3b30','#2f7bff','#ffd400','#22c55e'];
 const BOTN=['Turbo Tina','Magnet Max','Braid Pitt','Lane Wayne'];
 const PH={vmax:90,pow:24,brake:9,brakeV:.27,drag:.5,G:36};
-const FIX=1/120;
+const FIX=1/120,PIN=1.8,WB=2.8,EYE=2.0;
 const clamp=(x,a,b)=>x<a?a:x>b?b:x;
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const fmt=t=>t>0?(t>=60?Math.floor(t/60)+':'+(t%60).toFixed(2).padStart(5,'0'):t.toFixed(2)):'–';
@@ -377,13 +378,13 @@ function makeCar(color){const g=new THREE.Group(),m=lam({color}),dk=lam({color:'
  const w=new THREE.Mesh(new THREE.BoxGeometry(2.1,.1,.6),m);w.position.set(0,1.15,-2);g.add(w);
  const st=new THREE.Mesh(new THREE.BoxGeometry(.3,.52,4.32),lam({color:'#f4f4f4'}));st.position.y=.51;g.add(st);
  const wg=new THREE.CylinderGeometry(.4,.4,.36,12);wg.rotateZ(Math.PI/2);for(const[x,z]of[[-.95,1.4],[.95,1.4],[-.95,-1.4],[.95,-1.4]]){const wh=new THREE.Mesh(wg,dk);wh.position.set(x,.4,z);g.add(wh)}
- scene.add(g);return g}
+ g.children.forEach(ch=>ch.position.z-=PIN);scene.add(g);return g}
 const carMesh=COLORS.map(makeCar);
 const hood=new THREE.Group(),hoodMat=lam({color:COLORS[0]});
 {const hb=new THREE.Mesh(new THREE.BoxGeometry(1.8,.32,2.1),hoodMat);hb.position.set(0,-.95,-1.6);hood.add(hb);
  const hs=new THREE.Mesh(new THREE.BoxGeometry(.32,.33,2.12),lam({color:'#f4f4f4'}));hs.position.copy(hb.position);hood.add(hs);cam.add(hood)}
 
-function newCar(lane,kind){return{lane,kind,name:'',peer:null,d:0,v:0,slip:0,ratio:0,sy:0,crash:false,crashT:0,cp:{x:0,y:0,z:0},cv:{x:0,y:0,z:0},yaw:0,roll:0,rollV:0,spin:0,
+function newCar(lane,kind){return{lane,kind,name:'',peer:null,d:0,v:0,slip:0,ratio:0,sy:0,syv:0,crash:false,crashT:0,cp:{x:0,y:0,z:0},cv:{x:0,y:0,z:0},yaw:0,roll:0,rollV:0,spin:0,
  lap:0,lapT0:0,bl:0,last:0,ft:0,skill:.9,mist:0,sim:kind==='me'||kind==='bot',nd:0,nv:0,nt:0,dd:null,cr:null,gone:false}}
 
 /* ---------- physics ---------- */
@@ -393,18 +394,18 @@ function stepCar(T,c,thr,dt){
   const lat=(c.cp.x-c.p0x)*c.L0x+(c.cp.z-c.p0z)*c.L0z;let gy=Math.abs(c.off+lat)<10.8?c.g0:0;if(gy>0&&c.cp.y<gy-1.5)gy=0;
   if(c.cp.y<gy){c.cp.y=gy;if(c.cv.y<-5){c.cv.y*=-.35;c.rollV*=.6;if(c===me())sfxThud()}else c.cv.y=0;const f=Math.exp(-3.2*dt);c.cv.x*=f;c.cv.z*=f;c.spin*=Math.exp(-2.4*dt);c.rollV*=Math.exp(-4*dt);
    if(Math.abs(c.rollV)<1)c.roll+=(Math.round(c.roll/TAU)*TAU-c.roll)*Math.min(1,dt*5)}
-  c.crashT-=dt;if(c.crashT<=0){c.crash=false;c.v=0;c.slip=0;c.sy=0;if(c===me())flash('Back in the slot','',900)}return}
+  c.crashT-=dt;if(c.crashT<=0){c.crash=false;c.v=0;c.slip=0;c.sy=0;c.syv=0;if(c===me())flash('Back in the slot','',900)}return}
  lp(T,c.lane,c.d,P);
  const lat=c.v*c.v*Math.abs(P.k),gF=clamp(1+c.v*c.v*P.kv/9.8*.25,.3,1.4),ratio=lat/(PH.G*gF);
- if(ratio>1)c.slip+=(ratio-1)*dt*7+dt*.35;else c.slip=Math.max(0,c.slip-dt*(1.1+(1-ratio)*2));
+ if(ratio>1)c.slip+=Math.min(ratio-1,1.2)*dt*3.2+dt*.3;else c.slip=Math.max(0,c.slip-dt*(1.1+(1-ratio)*2));
  c.ratio=ratio;
- const s=Math.sign(P.k)||1,tsy=s*Math.min(.65,Math.pow(Math.max(0,ratio-.6)/.4,2)*.09+c.slip*.5);c.sy+=(tsy-c.sy)*Math.min(1,dt*10);
+ const s=Math.sign(P.k)||1,tsy=s*Math.min(.8,Math.pow(clamp((ratio-.6)/.4,0,1.6),2)*.16+c.slip*.55);const sv=c.syv||0;c.syv=sv+((tsy-c.sy)*170-sv*15)*dt;c.sy=clamp(c.sy+c.syv*dt,-.85,.85);
  if(c.slip>=1){deslot(c,P);return}
  let a=PH.pow*thr*(1-c.v/PH.vmax)-(1-thr)*(PH.brake+PH.brakeV*c.v)-PH.drag-9.8*P.sl*.7-c.slip*6;
  c.v=Math.max(0,c.v+a*dt);c.d+=c.v*dt}
 function deslot(c,P){const s=Math.sign(P.k)||1,Lx=P.tz,Lz=-P.tx,v=c.v;c.crash=true;c.crashT=2.3;
- c.cp={x:P.x,y:P.y,z:P.z};c.cv={x:P.tx*v*.92-Lx*s*v*.3,y:3+v*.05,z:P.tz*v*.92-Lz*s*v*.3};
- c.yaw=Math.atan2(P.tx,P.tz)+c.sy;c.spin=s*(3.5+v*.09);c.roll=0;c.rollV=v>48?(Math.random()<.5?-1:1)*(3+Math.random()*4):0;
+ const F=body(T,c,{});c.cp={x:F.x-Math.sin(F.yaw)*PIN,y:F.y,z:F.z-Math.cos(F.yaw)*PIN};c.cv={x:P.tx*v*.92-Lx*s*v*.3,y:3+v*.05,z:P.tz*v*.92-Lz*s*v*.3};
+ c.yaw=F.yaw;c.spin=s*(3.5+v*.09);c.roll=0;c.rollV=v>48?(Math.random()<.5?-1:1)*(3+Math.random()*4):0;
  c.p0x=P.x;c.p0z=P.z;c.L0x=Lx;c.L0z=Lz;c.off=LANES[c.lane];c.g0=P.y;c.slip=0;c.v=0;
  if(c===me()){flash('DESLOTTED!','Marshal on the way…',1600);sfxCrash();shakeT=.6}}
 function botThr(T,c,dt){lp(T,c.lane,c.d,P2);if(c.mist>0)c.mist-=dt;else if(Math.random()<dt*.012)c.mist=2.5;const k=c.mist>0?c.skill*1.2:c.skill;return c.v<P2.vs*k?1:0}
@@ -415,7 +416,7 @@ function lapCheck(T,c,rt){const len=T.lanes[c.lane].len,lap=Math.floor(c.d/len);
 /* ---------- state ---------- */
 let T=null,shakeT=0;
 const R={mode:'menu',track:clamp(+store.get('sr_track',0)||0,0,3),laps:[3,5,10].includes(+store.get('sr_laps',5))?+store.get('sr_laps',5):5,bots:true,rid:0,cars:[],myLane:-1,t0:0,lastG:null,firstFin:0,lastSend:0,lastCheck:0,demo:null,lights:0};
-const NET={room:null,r:null,code:null,me:'solo',isHost:true,host:null,peers:[],conn:false,unsub:[]};
+const NET={kind:null,room:null,r:null,code:null,me:'solo',isHost:true,host:null,peers:[],conn:false,unsub:[]};
 const MYP={in:1,n:'',jt:0};
 const me=()=>R.myLane>=0?R.cars[R.myLane]:null;
 let myName=(store.get('sr_name','')||'').slice(0,16);
@@ -455,13 +456,66 @@ function toLobby(){R.mode='lobby';R.myLane=-1;show('lobby');placePicker('pickLob
 function inviteCode(){const h=(location.hash||'').slice(1).toLowerCase();return /^slot-[a-z0-9]{4,8}$/.test(h)?h:''}
 
 /* ---------- networking ---------- */
-const roomP=(async()=>{try{if(!window.claude||typeof window.claude.use!=='function')return null;return await window.claude.use('room')}catch(e){return null}})();
+/* Two transports with one interface: Claude's built-in `room` when hosted as a Claude page,
+   otherwise PeerJS (WebRTC). PeerJS uses a star: the first player claims the race's hub id and
+   relays everyone's presence; if the hub leaves, a remaining player claims the hub id. */
+function peerRoom(){
+ if(typeof window.Peer!=='function')return null;
+ const opts=window.SR_PEER_OPTS||{};
+ return{join(code){return new Promise(res=>{
+  const hubId='slotrush-'+code,S={sid:'p'+Math.random().toString(36).slice(2,12),pres:{},mine:{},me:null,peer:null,hub:null,isHub:false,conns:new Map(),pc:[],cc:[],conn:false,closed:false,pend:null,nt:0};
+  const merge=(o,p)=>{if(!p||typeof p!=='object')return o;for(const k of Object.keys(p).slice(0,40)){if(p[k]===null)delete o[k];else o[k]=p[k]}return o};
+  const notify=()=>{if(S.nt)return;S.nt=setTimeout(()=>{S.nt=0;const ps=api.peers(),ch={peers:ps,joined:[],left:[],updated:ps};S.pc.forEach(f=>{try{f(ch)}catch(e){}})},30)};
+  const setConn=c=>{S.conn=c;S.cc.forEach(f=>{try{f(c)}catch(e){}});notify()};
+  const send=(c,m)=>{try{if(c.open)c.send(m)}catch(e){}};
+  const okMsg=m=>m&&typeof m==='object'&&typeof m.t==='string';
+  let settled=false;const done=v=>{if(!settled){settled=true;res(v?api:null)}};
+  setTimeout(()=>done(false),15000);
+  function own(){S.pres={};if(S.me)S.pres[S.me]=S.mine}
+  function hubSetup(p){S.isHub=true;S.me=p.id;own();setConn(true);
+   p.on('connection',c=>{c.on('open',()=>{c.seen=Date.now();S.conns.set(c.peer,c);send(c,{t:'snap',p:S.pres})});
+    c.on('data',m=>{c.seen=Date.now();if(!okMsg(m)||m.t!=='p'||JSON.stringify(m.patch||{}).length>6000)return;S.pres[c.peer]=merge(S.pres[c.peer]||{},m.patch);
+     S.conns.forEach((o,id)=>{if(id!==c.peer)send(o,{t:'u',id:c.peer,patch:m.patch})});notify()});
+    const gone=()=>{if(!S.conns.has(c.peer))return;S.conns.delete(c.peer);delete S.pres[c.peer];S.conns.forEach(o=>send(o,{t:'x',id:c.peer}));notify()};
+    c.gone=gone;c.on('close',gone);c.on('error',gone)})}
+  function clientSetup(p){S.isHub=false;S.me=p.id;own();const c=p.connect(hubId,{reliable:true});S.hub=c;
+   c.on('open',()=>{S.seen=Date.now();send(c,{t:'p',patch:S.mine});setConn(true);done(true)});
+   c.on('data',m=>{S.seen=Date.now();if(!okMsg(m))return;if(m.t==='snap'&&m.p&&typeof m.p==='object'){S.pres={};for(const id of Object.keys(m.p).slice(0,16))if(id!==S.me&&m.p[id]&&typeof m.p[id]==='object')S.pres[id]=m.p[id];S.pres[S.me]=S.mine}
+    else if(m.t==='u'&&typeof m.id==='string'&&m.id!==S.me)S.pres[m.id]=merge(S.pres[m.id]||{},m.patch);else if(m.t==='x'&&m.id!==S.me)delete S.pres[m.id];notify()});
+   c.on('close',()=>lost(c))}
+  function lost(c){if(S.closed||S.hub!==c)return;S.hub=null;try{c.close()}catch(e){}setConn(false);own();setTimeout(()=>{if(!S.closed)start(0)},200+Math.random()*1000)}
+  S.hb=setInterval(()=>{if(S.closed)return clearInterval(S.hb);const now=Date.now();
+   if(S.isHub)S.conns.forEach(c=>{send(c,{t:'hb'});if(now-(c.seen||now)>6000){try{c.close()}catch(e){}c.gone&&c.gone()}});
+   else if(S.hub&&S.conn){send(S.hub,{t:'hb'});if(now-(S.seen||now)>5000)lost(S.hub)}},1000);
+  function start(tries){if(S.closed||tries>5)return done(false);if(S.peer){try{S.peer.destroy()}catch(e){}}S.conns.clear();
+   const hp=new Peer(hubId,opts);let fin=false;S.peer=hp;
+   hp.on('open',()=>{fin=true;hubSetup(hp);done(true)});
+   hp.on('disconnected',()=>{if(!S.closed&&fin)try{hp.reconnect()}catch(e){}});
+   hp.on('error',e=>{if(fin)return;fin=true;try{hp.destroy()}catch(_){}
+    if(e&&e.type==='unavailable-id'){const cp=new Peer(opts);S.peer=cp;let cf=false;
+     cp.on('open',()=>{cf=true;clientSetup(cp)});
+     cp.on('error',e2=>{if(e2&&e2.type==='peer-unavailable'){try{cp.destroy()}catch(_){}setTimeout(()=>start(tries+1),300+Math.random()*700)}else if(!cf)done(false)})}
+    else done(false)})}
+  const api={name:code,
+   presence(patch){merge(S.mine,patch);if(S.me)S.pres[S.me]=S.mine;notify();
+    if(S.isHub)S.conns.forEach(c=>send(c,{t:'u',id:S.me,patch}));else{S.pend=merge(S.pend||{},patch);for(const k in patch)if(patch[k]===null)S.pend[k]=null;
+     if(!S.ft)S.ft=setTimeout(()=>{S.ft=0;if(S.hub&&S.pend){send(S.hub,{t:'p',patch:S.pend});S.pend=null}},40)}return Promise.resolve()},
+   peers(){return Object.keys(S.pres).map(id=>({peer:typeof S.pres[id].sid==='string'?S.pres[id].sid.slice(0,24):id,sameTab:id===S.me,isMe:id===S.me,kind:'viewer',guest:false,by:null,presence:S.pres[id]}))},
+   onPeers(f){S.pc.push(f);notify();return()=>{S.pc=S.pc.filter(x=>x!==f)}},
+   onConnection(f){S.cc.push(f);setTimeout(()=>f(S.conn),0);return()=>{S.cc=S.cc.filter(x=>x!==f)}},
+   connected(){return S.conn},
+   leave(){S.closed=true;clearInterval(S.hb);try{S.peer&&S.peer.destroy()}catch(e){}return Promise.resolve()}};
+  addEventListener('pagehide',()=>api.leave());
+  S.mine.sid=S.sid;start(0)})}}}
+const roomP=(async()=>{let r=null;try{if(window.claude&&typeof window.claude.use==='function')r=await window.claude.use('room')}catch(e){}
+ if(r){NET.kind='claude';return r}const p=peerRoom();if(p){NET.kind='p2p';return p}return null})();
 roomP.then(r=>{NET.room=r});
 function leaveRoom(){if(NET.r){try{NET.r.leave()}catch(e){}}NET.r=null;NET.code=null;NET.me='solo';NET.isHost=true;NET.peers=[];NET.host=null}
 async function joinRoom(code){
  const room=NET.room||await Promise.race([roomP,new Promise(r=>setTimeout(()=>r(null),12000))]);
  if(!room)return false;
  let r;try{r=await room.join(code)}catch(e){return false}
+ if(!r)return false;
  NET.r=r;NET.code=code;NET.me=null;NET.isHost=false;
  MYP.n=myName||'Driver';MYP.jt=Date.now();MYP.g=null;MYP.rid=0;
  r.presence({in:1,n:MYP.n,jt:MYP.jt,g:null,rid:0,b:null}).catch(()=>{});
@@ -477,6 +531,7 @@ function onPeers(all){
  const host=NET.peers[0];const was=NET.isHost;NET.host=host?host.peer:null;NET.isHost=!!host&&host.peer===NET.me;
  if(NET.isHost&&!MYP.g){setG(R.lastG||{ph:'lobby',tr:R.track,laps:R.laps,bots:R.bots?1:0,rid:R.rid});
   if(!was)R.cars.forEach(c=>{if(c.kind==='bot'&&!c.sim){c.sim=true;c.d=c.dd!=null?c.dd:c.nd;c.v=c.nv}})}
+ R.cars.forEach(c=>{if(c.kind!=='bot')return;const sim=NET.isHost;if(sim&&!c.sim){c.d=c.dd!=null?c.dd:c.nd;c.v=c.nv}if(!sim&&c.sim){c.nd=c.dd=c.d;c.nv=c.v;c.nt=performance.now()}c.sim=sim});
  if(!NET.isHost&&host){const g=host.presence.g;if(g&&typeof g==='object'){
   const tr=clamp(Math.floor(+g.tr)||0,0,3),laps=[3,5,10].includes(+g.laps)?+g.laps:5;
   if(g.ph==='race'&&g.rid&&g.rid!==R.rid){beginRace({ph:'race',tr,laps,rid:+g.rid,bots:g.bots?1:0,lanes:g.lanes&&typeof g.lanes==='object'?g.lanes:{}});}
@@ -496,10 +551,10 @@ function renderLobby(){const L=$('lobLanes');L.textContent='';
   else{nm.textContent=R.bots?BOTN[i]+' (bot)':'Open seat';nm.style.color='var(--dim)';tg.textContent='waiting for a friend'}
   row.append(sw,nm,tg);L.appendChild(row)}
  if(NET.peers.length>4){const n=document.createElement('p');n.className='note';n.textContent=`${NET.peers.length-4} more watching — they'll spectate.`;L.appendChild(n)}
- $('lobCode').textContent=NET.code||'';$('shareUrl').value=shareUrl();
+ $('lobCode').textContent=NET.code||'';$('shareUrl').value=shareUrl();$('shareNote').textContent=NET.kind==='claude'?'Friends need access to this page and to be signed in to Claude. They can also type the code on the start screen.':'Anyone with the link can join. They can also type the code on the start screen.';
  const ok=!!NET.r;$('bStart').style.display=NET.isHost?'':'none';
  $('lobNote').textContent=!ok?'':NET.isHost?'You are the host: pick the track and start when everyone is in. Lanes rotate every race.':'The host picks the track and starts the race.'}
-function shareUrl(){return(ART_URL||String(location.href).split('#')[0])+'#'+(NET.code||'')}
+function shareUrl(){return((NET.kind==='claude'&&ART_URL)||String(location.href).split('#')[0])+'#'+(NET.code||'')}
 
 /* ---------- race flow ---------- */
 function hostStart(){
@@ -533,9 +588,9 @@ $('bAgain').onclick=()=>{audioInit();hostStart()};
 $('bBack').onclick=()=>{if(!NET.r)return toMenu();if(NET.isHost){setG({ph:'lobby',tr:R.track,laps:R.laps,bots:R.bots?1:0,rid:R.rid});toLobby()}else toMenu()};
 $('bSolo').onclick=()=>{audioInit();leaveRoom();try{history.replaceState(null,'',' ')}catch(e){}hostStart()};
 $('bCreate').onclick=async()=>{audioInit();const code='slot-'+Math.random().toString(36).slice(2,7).padEnd(5,'x');$('menuErr').textContent='Connecting…';$('menuErr').className='note';
- R.rid=0;if(await joinRoom(code)){toLobby()}else toMenu("Online races aren't available in this view. Make sure you're signed in, or race solo.")};
+ R.rid=0;if(await joinRoom(code)){toLobby()}else toMenu(NET.kind==='p2p'?"Couldn't reach the race server. Check your connection, or race solo.":"Online races aren't available in this view. Make sure you're signed in, or race solo.")};
 async function joinCode(code){audioInit();code=(code||'').trim().toLowerCase();if(!/^slot-[a-z0-9]{4,8}$/.test(code))return $('menuErr').textContent='Codes look like slot-ab12c.';
- $('menuErr').textContent='Joining…';$('menuErr').className='note';R.rid=0;if(await joinRoom(code))toLobby();else toMenu("Couldn't reach that race. You need access to this page and to be signed in to Claude.")}
+ $('menuErr').textContent='Joining…';$('menuErr').className='note';R.rid=0;if(await joinRoom(code))toLobby();else toMenu(NET.kind==='p2p'?"Couldn't connect to that race. Check the code and your connection.":"Couldn't reach that race. You need access to this page and to be signed in to Claude.")}
 $('bJoin').onclick=()=>joinCode($('joinCode').value);
 $('bJoinInv').onclick=()=>joinCode(inviteCode());
 $('bStart').onclick=()=>{audioInit();if(NET.isHost)hostStart()};
@@ -592,15 +647,21 @@ function speedLines(v){const a=clamp((v-42)/45,0,.5);if(a<=0){if(slOn){slg.clear
  for(let i=0;i<36;i++){const an=Math.random()*TAU,r1=(.42+Math.random()*.4)*dg,r2=r1+(30+Math.random()*90)*(v/70);slg.strokeStyle=`rgba(255,255,255,${a*Math.random()})`;slg.beginPath();slg.moveTo(cx+Math.cos(an)*r1,cy+Math.sin(an)*r1);slg.lineTo(cx+Math.cos(an)*r2,cy+Math.sin(an)*r2);slg.stroke()}}
 
 /* ---------- render helpers ---------- */
-const CP={};
+const CP={},BQ={};
+/* Pin pivot: the guide pin rides the lane line at distance d; the rear wheels trail WB behind on the line,
+   so the body points along that chord, and the tail angle sy swings the body around the pin. */
+function body(T,c,o){const d=c.sim?c.d:(c.dd!=null?c.dd:c.nd);lp(T,c.lane,d,o);lp(T,c.lane,d-WB,BQ);
+ o.yaw=Math.atan2(o.x-BQ.x,o.z-BQ.z)+c.sy;o.pitch=Math.atan2(o.y-BQ.y,Math.hypot(o.x-BQ.x,o.z-BQ.z));return o}
 function carPos(c){if(c.sim){if(c.crash)return{x:c.cp.x,y:c.cp.y,z:c.cp.z,crash:true,yaw:c.yaw,roll:c.roll};lp(T,c.lane,c.d,CP);return{x:CP.x,y:CP.y,z:CP.z,tx:CP.tx,tz:CP.tz,sl:CP.sl}}
  if(c.cr)return{x:c.cr[0],y:c.cr[1],z:c.cr[2],crash:true,yaw:c.cr[3],roll:c.cr[4]};lp(T,c.lane,c.dd!=null?c.dd:c.nd,CP);return{x:CP.x,y:CP.y,z:CP.z,tx:CP.tx,tz:CP.tz,sl:CP.sl}}
-function placeMesh(m,c){const p=carPos(c);m.visible=true;m.position.set(p.x,p.y,p.z);if(p.crash)m.rotation.set(0,p.yaw,p.roll,'YXZ');else m.rotation.set(-Math.atan(p.sl),Math.atan2(p.tx,p.tz)+c.sy,0,'YXZ')}
+const MF={};
+function placeMesh(m,c){m.visible=true;const p=carPos(c);if(p.crash){m.position.set(p.x+Math.sin(p.yaw)*PIN,p.y,p.z+Math.cos(p.yaw)*PIN);m.rotation.set(0,p.yaw,p.roll,'YXZ');return}
+ body(T,c,MF);m.position.set(MF.x,MF.y,MF.z);m.rotation.set(-MF.pitch,MF.yaw,0,'YXZ')}
 let fov=76;
 function fpCam(c,dt){if(c.crash){cam.position.set(c.cp.x,c.cp.y+.95,c.cp.z);cam.rotation.set(-.05,c.yaw+Math.PI,c.roll);fov+=(84-fov)*Math.min(1,dt*3)}
- else{lp(T,c.lane,c.d,P);const sh=Math.pow(Math.min(1,c.v/85),2)*.035+c.slip*.07+Math.max(0,c.ratio-.85)*.05+shakeT*.25;
-  cam.position.set(P.x+(Math.random()-.5)*sh,P.y+.95+(Math.random()-.5)*sh,P.z+(Math.random()-.5)*sh);
-  cam.rotation.set(Math.atan(P.sl)*.9-.04,Math.atan2(P.tx,P.tz)+Math.PI+c.sy*1.1,(Math.sign(P.k)||0)*Math.min(c.ratio,1.4)*.04);
+ else{body(T,c,P);const ex=P.x-Math.sin(P.yaw)*EYE,ez=P.z-Math.cos(P.yaw)*EYE,sh=Math.pow(Math.min(1,c.v/85),2)*.035+c.slip*.07+Math.max(0,c.ratio-.85)*.05+shakeT*.25;
+  cam.position.set(ex+(Math.random()-.5)*sh,P.y+.95+(Math.random()-.5)*sh,ez+(Math.random()-.5)*sh);
+  cam.rotation.set(P.pitch*.9-.04,P.yaw+Math.PI,(Math.sign(P.k)||0)*Math.min(c.ratio,1.4)*.04);
   fov+=(74+24*clamp((c.v-15)/70,0,1)-fov)*Math.min(1,dt*4)}
  if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}}
 function chaseCam(c,dt){const p=carPos(c);let tx=p.tx||Math.sin(p.yaw||0),tz=p.tz||Math.cos(p.yaw||0);const want=new THREE.Vector3(p.x-tx*11,p.y+4,p.z-tz*11);
@@ -651,6 +712,7 @@ function frame(now){requestAnimationFrame(frame);let dt=(now-last)/1000;last=now
  renderer.render(scene,cam)}
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();slc.width=w;slc.height=h}
 addEventListener('resize',resize);resize();
+window.__sr={R,NET};
 loadTrack(R.track);toMenu();
 requestAnimationFrame(frame);
 }
