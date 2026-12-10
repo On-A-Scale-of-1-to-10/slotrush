@@ -380,8 +380,8 @@ function makeCar(color){const g=new THREE.Group(),m=lam({color}),dk=lam({color:'
  scene.add(g);return g}
 const carMesh=COLORS.map(makeCar);
 const hood=new THREE.Group(),hoodMat=lam({color:COLORS[0]});
-{const hb=new THREE.Mesh(new THREE.BoxGeometry(1.8,.32,2.6),hoodMat);hb.position.set(0,-.72,-1.75);hood.add(hb);
- const hs=new THREE.Mesh(new THREE.BoxGeometry(.32,.33,2.62),lam({color:'#f4f4f4'}));hs.position.copy(hb.position);hood.add(hs);cam.add(hood)}
+{const hb=new THREE.Mesh(new THREE.BoxGeometry(1.8,.32,2.1),hoodMat);hb.position.set(0,-.95,-1.6);hood.add(hb);
+ const hs=new THREE.Mesh(new THREE.BoxGeometry(.32,.33,2.12),lam({color:'#f4f4f4'}));hs.position.copy(hb.position);hood.add(hs);cam.add(hood)}
 
 function newCar(lane,kind){return{lane,kind,name:'',peer:null,d:0,v:0,slip:0,ratio:0,sy:0,crash:false,crashT:0,cp:{x:0,y:0,z:0},cv:{x:0,y:0,z:0},yaw:0,roll:0,rollV:0,spin:0,
  lap:0,lapT0:0,bl:0,last:0,ft:0,skill:.9,mist:0,sim:kind==='me'||kind==='bot',nd:0,nv:0,nt:0,dd:null,cr:null,gone:false}}
